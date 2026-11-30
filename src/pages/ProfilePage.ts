@@ -116,16 +116,6 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
       required: true,
     });
 
-    const avatarField = createInputField({
-      id: 'edit-avatar',
-      label: 'Ссылка на аватар (URL) — не поддерживается API',
-      type: 'url',
-      placeholder: 'Не поддерживается текущим API',
-      value: '',
-    });
-    avatarField.input.disabled = true;
-    avatarField.input.style.opacity = '0.5';
-
     // Поле Bio (textarea)
     const bioWrapper = document.createElement('div');
     bioWrapper.className = 'form-group';
