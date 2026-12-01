@@ -1,6 +1,3 @@
-/**
- * Показывает всплывающее уведомление или модальное сообщение
- */
 export function showNotification(message: string, type: 'success' | 'error' = 'success'): void {
   const root = document.getElementById('modal-root');
   if (!root) return;

@@ -1,13 +1,10 @@
-import { api } from '../api/client.js';
-import { createButton } from '../components/Button.js';
-import { createForm } from '../components/Form.js';
-import { createInputField, createSelectField } from '../components/Input.js';
-import { storage } from '../utils/storage.js';
-import { validateRegisterForm } from '../utils/validation.js';
+import { api } from '../api';
+import { createButton } from '../components/Button';
+import { createForm } from '../components/Form';
+import { createInputField, createSelectField } from '../components/Input';
+import { showNotification } from '../components/Modal';
+import { validateRegisterForm } from '../validation';
 
-/**
- * Страница регистрации нового музыканта (#/register)
- */
 export async function renderRegisterPage(container: HTMLElement): Promise<void> {
   const card = document.createElement('section');
   card.className = 'page-card auth-card fade-in';
@@ -48,7 +45,6 @@ export async function renderRegisterPage(container: HTMLElement): Promise<void> 
   });
 
   const { form, apiErrorBox, setApiError } = createForm(async () => {
-    // Сброс прежних ошибок
     usernameField.setError('');
     passwordField.setError('');
     confirmField.setError('');
@@ -58,7 +54,6 @@ export async function renderRegisterPage(container: HTMLElement): Promise<void> 
       username: usernameField.input.value,
       password: passwordField.input.value,
       confirmPassword: confirmField.input.value,
-      specialization: specField.select.value,
     };
 
     const validation = validateRegisterForm(values);
@@ -78,7 +73,7 @@ export async function renderRegisterPage(container: HTMLElement): Promise<void> 
         password: values.password,
       });
 
-      storage.setFlashMessage('Регистрация прошла успешно! Теперь войдите в аккаунт.');
+      showNotification('Регистрация прошла успешно! Теперь войдите в аккаунт.', 'success');
       window.location.hash = '#/login';
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ошибка регистрации';
@@ -105,7 +100,6 @@ export async function renderRegisterPage(container: HTMLElement): Promise<void> 
   card.append(title, form, footerLink);
   container.appendChild(card);
 
-  // Загружаем список специализаций с API
   const specializations = await api.getSpecializations();
   specField.setOptions(specializations);
 }

@@ -1,7 +1,6 @@
-/**
- * Создаёт обёртку формы с блоком для вывода ошибок API под формой
- */
-export function createForm(onSubmit: (e: SubmitEvent) => void): {
+export function createForm(
+  onSubmit: (e: SubmitEvent) => void,
+): {
   form: HTMLFormElement;
   apiErrorBox: HTMLDivElement;
   setApiError: (msg: string) => void;

@@ -1,4 +1,4 @@
-import { SpecializationChoiceItem } from '../types/index.js';
+import type { SpecializationChoiceItem } from '../types';
 
 export interface InputFieldProps {
   id: string;
@@ -7,15 +7,14 @@ export interface InputFieldProps {
   placeholder?: string;
   value?: string;
   required?: boolean;
+  disabled?: boolean;
 }
 
-/**
- * Создаёт текстовое поле ввода с подписью и блоком под ошибку
- */
 export function createInputField(props: InputFieldProps): {
   wrapper: HTMLDivElement;
   input: HTMLInputElement;
   setError: (msg: string) => void;
+  setValue: (v: string) => void;
 } {
   const wrapper = document.createElement('div');
   wrapper.className = 'form-group';
@@ -32,6 +31,7 @@ export function createInputField(props: InputFieldProps): {
   input.placeholder = props.placeholder || '';
   input.value = props.value || '';
   if (props.required) input.required = true;
+  if (props.disabled) input.disabled = true;
 
   const errorEl = document.createElement('span');
   errorEl.className = 'field-error';
@@ -45,17 +45,17 @@ export function createInputField(props: InputFieldProps): {
       errorEl.textContent = msg;
       input.classList.toggle('input-invalid', Boolean(msg));
     },
+    setValue(v: string) {
+      input.value = v;
+    },
   };
 }
 
-/**
- * Создаёт выпадающий список (select) для выбора специализации
- */
 export function createSelectField(
   id: string,
   label: string,
   options: SpecializationChoiceItem[],
-  selectedValue = ''
+  selectedValue = '',
 ): {
   wrapper: HTMLDivElement;
   select: HTMLSelectElement;
@@ -88,9 +88,7 @@ export function createSelectField(
       const opt = document.createElement('option');
       opt.value = item.value;
       opt.textContent = item.label;
-      if (item.value === current) {
-        opt.selected = true;
-      }
+      if (item.value === current) opt.selected = true;
       select.appendChild(opt);
     });
   };

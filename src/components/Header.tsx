@@ -1,15 +1,12 @@
-import { storage } from '../utils/storage.js';
-import { api } from '../api/client.js';
-import { showNotification } from './Modal.js';
+import { isAuthenticated } from '../auth';
+import { api } from '../api';
+import { showNotification } from './Modal';
 
-/**
- * Отрисовывает навигационную панель в зависимости от статуса авторизации
- */
 export function renderHeader(): void {
   const headerEl = document.getElementById('app-header');
   if (!headerEl) return;
 
-  const isAuth = storage.isAuthenticated();
+  const isAuth = isAuthenticated();
   const currentHash = window.location.hash || '#/home';
 
   headerEl.innerHTML = '';
@@ -25,11 +22,9 @@ export function renderHeader(): void {
   const nav = document.createElement('nav');
   nav.className = 'nav-links';
 
-  // Ссылка "Главная" доступна всегда
   nav.appendChild(createNavLink('Главная', '#/home', currentHash === '#/home'));
 
   if (isAuth) {
-    // Если авторизован: показываем "Профиль" и "Выход"
     nav.appendChild(createNavLink('Профиль', '#/profile', currentHash === '#/profile'));
 
     const logoutBtn = document.createElement('button');
@@ -40,16 +35,18 @@ export function renderHeader(): void {
       try {
         await api.logout();
       } catch {
-        // Даже если сервер вернул ошибку сессии, очищаем локально
+        // игнорируем ошибку сервера
       } finally {
-        storage.clearUser();
+        sessionStorage.removeItem('rock_band_access_token');
+        localStorage.removeItem('rock_band_access_token');
+        sessionStorage.removeItem('rock_band_auth_user');
+        localStorage.removeItem('rock_band_auth_user');
         showNotification('Вы вышли из системы', 'success');
         window.location.hash = '#/login';
       }
     });
     nav.appendChild(logoutBtn);
   } else {
-    // Если НЕ авторизован: показываем "Вход" и "Регистрация"
     nav.appendChild(createNavLink('Вход', '#/login', currentHash === '#/login'));
     nav.appendChild(createNavLink('Регистрация', '#/register', currentHash === '#/register'));
   }

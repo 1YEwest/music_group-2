@@ -1,15 +1,25 @@
 {
-  "name": "musicboard-spa",
-  "version": "1.0.0",
+  "name": "musicboard",
   "private": true,
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build:ts": "tsc",
-    "copy:static": "cp src/index.html dist/index.html && cp -r src/styles dist/styles",
-    "build": "rm -rf dist && npm run build:ts && npm run copy:static",
-    "start": "npx serve dist -l 3000"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "typescript": "^5.4.0"
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "oxlint": "^1.88.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.4"
   }
 }

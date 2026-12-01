@@ -1,30 +1,28 @@
-import { api } from '../api/client.js';
-import { createButton } from '../components/Button.js';
-import { createForm } from '../components/Form.js';
-import { createInputField } from '../components/Input.js';
-import { showNotification } from '../components/Modal.js';
-import { Profile, PatchedProfile, UserProfile } from '../types/index.js';
-import { storage } from '../utils/storage.js';
-import { validateProfileForm } from '../utils/validation.js';
+import { api } from '../api';
+import { createButton } from '../components/Button';
+import { createForm } from '../components/Form';
+import { createInputField } from '../components/Input';
+import { showNotification } from '../components/Modal';
+import { validateProfileForm } from '../validation';
+import { getStoredUser, clearAuth } from '../auth';
+import type { UserProfile, ProfileViewModel, PatchedProfile } from '../types';
 
-/**
- * Защищённая страница профиля музыканта (#/profile)
- */
 export async function renderProfilePage(container: HTMLElement): Promise<void> {
   const card = document.createElement('section');
   card.className = 'page-card profile-card fade-in';
   card.innerHTML = '<p class="loading-text">Загрузка профиля...</p>';
   container.appendChild(card);
 
-  let profile: Profile;
+  let profile: ProfileViewModel;
   let userProfile: UserProfile;
 
   try {
     userProfile = await api.getProfile();
-    profile = mapUserProfileToProfile(userProfile);
-    storage.setUser(profile);
+    profile = mapUserProfile(userProfile);
+    sessionStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
+    localStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
   } catch {
-    const cached = storage.getUser();
+    const cached = getStoredUser();
     if (!cached) {
       window.location.hash = '#/login';
       return;
@@ -42,8 +40,7 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
 
     const avatarImg = document.createElement('img');
     avatarImg.className = 'profile-avatar';
-    avatarImg.src =
-      `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name)}&background=d90429&color=fff&size=128`;
+    avatarImg.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name)}&background=d90429&color=fff&size=128`;
     avatarImg.alt = profile.name;
 
     const infoBlock = document.createElement('div');
@@ -89,9 +86,9 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
         try {
           await api.logout();
         } catch {
-          // Игнорируем ошибку, если сессия уже истекла
+          // игнорируем
         } finally {
-          storage.clearUser();
+          clearAuth();
           showNotification('Вы вышли из аккаунта', 'success');
           window.location.hash = '#/login';
         }
@@ -116,7 +113,6 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
       required: true,
     });
 
-    // Поле Bio (textarea)
     const bioWrapper = document.createElement('div');
     bioWrapper.className = 'form-group';
     const bioLabel = document.createElement('label');
@@ -129,7 +125,6 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
     bioTextarea.value = profile.bio || '';
     bioWrapper.append(bioLabel, bioTextarea);
 
-    // Поле Fee
     const feeWrapper = document.createElement('div');
     feeWrapper.className = 'form-group';
     const feeLabel = document.createElement('label');
@@ -143,7 +138,6 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
     feeInput.value = profile.fee || '';
     feeWrapper.append(feeLabel, feeInput);
 
-    // Специализация (read-only для простоты, можно добавить select при необходимости)
     const specWrapper = document.createElement('div');
     specWrapper.className = 'form-group';
     const specLabel = document.createElement('label');
@@ -197,10 +191,9 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
         };
 
         const updated = await api.updateProfile(patchPayload);
-
-        // Обновляем локальный профиль
-        profile = { ...profile, ...mapUserProfileToProfile(updated) };
-        storage.setUser(profile);
+        profile = { ...profile, ...mapUserProfile(updated) };
+        sessionStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
+        localStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
         isEditing = false;
         showNotification('Профиль успешно обновлён!', 'success');
         renderView();
@@ -216,19 +209,14 @@ export async function renderProfilePage(container: HTMLElement): Promise<void> {
     card.append(title, form);
   };
 
-  if (!isEditing) {
-    renderView();
-  }
+  if (!isEditing) renderView();
 }
 
-/**
- * Преобразует UserProfile из API в упрощённый Profile для UI
- */
-function mapUserProfileToProfile(userProfile: UserProfile): Profile {
+function mapUserProfile(userProfile: UserProfile): ProfileViewModel {
   return {
     id: userProfile.id,
-    name: userProfile.profile.first_name,
     username: userProfile.username,
+    name: userProfile.profile.first_name,
     specialization: userProfile.profile.specialization,
     specializationDisplay: userProfile.profile.specialization_display,
     bio: userProfile.profile.bio,

@@ -1,21 +1,12 @@
-import { api, ApiError } from '../api/client.js';
-import { createButton } from '../components/Button.js';
-import { createForm } from '../components/Form.js';
-import { createInputField } from '../components/Input.js';
-import { showNotification } from '../components/Modal.js';
-import { storage } from '../utils/storage.js';
-import { validateLoginForm } from '../utils/validation.js';
+import { api, ApiError } from '../api';
+import { createButton } from '../components/Button';
+import { createForm } from '../components/Form';
+import { createInputField } from '../components/Input';
+import { showNotification } from '../components/Modal';
+import { validateLoginForm } from '../validation';
+import { establishSession, setRememberMe, getRememberMe } from '../auth';
 
-/**
- * Страница входа в систему (#/login)
- */
 export function renderLoginPage(container: HTMLElement): void {
-  // Проверяем flash-уведомление после успешной регистрации
-  const flash = storage.consumeFlashMessage();
-  if (flash) {
-    showNotification(flash, 'success');
-  }
-
   const card = document.createElement('section');
   card.className = 'page-card auth-card fade-in';
 
@@ -39,13 +30,12 @@ export function renderLoginPage(container: HTMLElement): void {
     required: true,
   });
 
-  // Чекбокс "Запомнить меня"
   const rememberGroup = document.createElement('div');
   rememberGroup.className = 'checkbox-group';
   const rememberInput = document.createElement('input');
   rememberInput.type = 'checkbox';
   rememberInput.id = 'remember-me';
-  rememberInput.checked = storage.getRememberMe();
+  rememberInput.checked = getRememberMe();
   const rememberLabel = document.createElement('label');
   rememberLabel.htmlFor = 'remember-me';
   rememberLabel.textContent = 'Запомнить меня';
@@ -75,24 +65,22 @@ export function renderLoginPage(container: HTMLElement): void {
     submitBtn.textContent = 'Вход...';
 
     try {
-      storage.setRememberMe(rememberInput.checked);
-
+      setRememberMe(rememberInput.checked);
       const loginRes = await api.login({
         username: username.trim(),
         password,
       });
 
-      // Сохраняем access token и профиль пользователя
-      storage.setAccessToken(loginRes.access);
-      storage.setUserFromApi(loginRes.user);
-
+      establishSession(loginRes, rememberInput.checked);
       showNotification('Добро пожаловать в группу!', 'success');
       window.location.hash = '#/profile';
-    } catch (err) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
         setApiError('Неверное имя пользователя или пароль');
+      } else if (err instanceof Error) {
+        setApiError(err.message);
       } else {
-        setApiError(err instanceof Error ? err.message : 'Ошибка при входе');
+        setApiError('Ошибка при входе');
       }
     } finally {
       submitBtn.disabled = false;
