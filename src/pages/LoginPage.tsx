@@ -1,80 +1,39 @@
+import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
-import { createButton } from '../components/Button';
-import { createForm } from '../components/Form';
-import { createInputField } from '../components/Input';
-import { showNotification } from '../components/Modal';
+import { TextField } from '../components/Field';
+import { establishSession, getRememberMe, setRememberMe } from '../auth';
 import { validateLoginForm } from '../validation';
-import { establishSession, setRememberMe, getRememberMe } from '../auth';
+import { showToast } from '../toast';
+import type { ProfileViewModel } from '../types';
 
-export function renderLoginPage(container: HTMLElement): void {
-  const card = document.createElement('section');
-  card.className = 'page-card auth-card fade-in';
+interface LoginPageProps {
+  onAuthenticated: (user: ProfileViewModel) => void;
+}
 
-  const title = document.createElement('h2');
-  title.className = 'card-title';
-  title.textContent = 'Вход в систему';
+export function LoginPage({ onAuthenticated }: LoginPageProps) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(getRememberMe());
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [apiError, setApiError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const usernameField = createInputField({
-    id: 'login-username',
-    label: 'Имя пользователя',
-    type: 'text',
-    placeholder: 'alex_turner',
-    required: true,
-  });
-
-  const passwordField = createInputField({
-    id: 'login-password',
-    label: 'Пароль',
-    type: 'password',
-    placeholder: '••••••••',
-    required: true,
-  });
-
-  const rememberGroup = document.createElement('div');
-  rememberGroup.className = 'checkbox-group';
-  const rememberInput = document.createElement('input');
-  rememberInput.type = 'checkbox';
-  rememberInput.id = 'remember-me';
-  rememberInput.checked = getRememberMe();
-  const rememberLabel = document.createElement('label');
-  rememberLabel.htmlFor = 'remember-me';
-  rememberLabel.textContent = 'Запомнить меня';
-  rememberGroup.append(rememberInput, rememberLabel);
-
-  const submitBtn = createButton({
-    text: 'Войти',
-    type: 'submit',
-    variant: 'primary',
-  });
-
-  const { form, apiErrorBox, setApiError } = createForm(async () => {
-    usernameField.setError('');
-    passwordField.setError('');
-
-    const username = usernameField.input.value;
-    const password = passwordField.input.value;
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setApiError('');
 
     const validation = validateLoginForm(username, password);
-    if (!validation.valid) {
-      if (validation.errors.username) usernameField.setError(validation.errors.username);
-      if (validation.errors.password) passwordField.setError(validation.errors.password);
-      return;
-    }
+    setErrors(validation.errors);
+    if (!validation.valid) return;
 
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Вход...';
-
+    setSubmitting(true);
     try {
-      setRememberMe(rememberInput.checked);
-      const loginRes = await api.login({
-        username: username.trim(),
-        password,
-      });
-
-      establishSession(loginRes, rememberInput.checked);
-      showNotification('Добро пожаловать в группу!', 'success');
-      window.location.hash = '#/profile';
-    } catch (err: unknown) {
+      setRememberMe(remember);
+      const response = await api.login({ username: username.trim(), password });
+      const user = establishSession(response, remember);
+      showToast('Добро пожаловать в группу!', 'success');
+      onAuthenticated(user);
+    } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setApiError('Неверное имя пользователя или пароль');
       } else if (err instanceof Error) {
@@ -83,17 +42,52 @@ export function renderLoginPage(container: HTMLElement): void {
         setApiError('Ошибка при входе');
       }
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Войти';
+      setSubmitting(false);
     }
-  });
+  };
 
-  form.append(usernameField.wrapper, passwordField.wrapper, rememberGroup, submitBtn, apiErrorBox);
-
-  const footerLink = document.createElement('p');
-  footerLink.className = 'auth-switch';
-  footerLink.innerHTML = 'Нет аккаунта? <a href="#/register">Зарегистрироваться</a>';
-
-  card.append(title, form, footerLink);
-  container.appendChild(card);
+  return (
+    <section className="page-card auth-card fade-in">
+      <h2 className="card-title">Вход в систему</h2>
+      <form className="app-form" onSubmit={handleSubmit} noValidate>
+        <TextField
+          id="login-username"
+          label="Имя пользователя"
+          placeholder="alex_turner"
+          value={username}
+          onChange={setUsername}
+          error={errors.username}
+          required
+          autoComplete="username"
+        />
+        <TextField
+          id="login-password"
+          label="Пароль"
+          type="password"
+          placeholder="••••••••"
+          value={password}
+          onChange={setPassword}
+          error={errors.password}
+          required
+          autoComplete="current-password"
+        />
+        <div className="checkbox-group">
+          <input
+            type="checkbox"
+            id="remember-me"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <label htmlFor="remember-me">Запомнить меня</label>
+        </div>
+        {apiError && <div className="api-error-box">{apiError}</div>}
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? 'Вход...' : 'Войти'}
+        </button>
+      </form>
+      <p className="auth-switch">
+        Нет аккаунта? <a href="#/register">Зарегистрироваться</a>
+      </p>
+    </section>
+  );
 }

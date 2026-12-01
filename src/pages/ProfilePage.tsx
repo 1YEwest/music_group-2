@@ -1,231 +1,228 @@
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { createButton } from '../components/Button';
-import { createForm } from '../components/Form';
-import { createInputField } from '../components/Input';
-import { showNotification } from '../components/Modal';
+import { SelectField, TextField } from '../components/Field';
+import { mapUserProfile, setStoredUser } from '../auth';
 import { validateProfileForm } from '../validation';
-import { getStoredUser, clearAuth } from '../auth';
-import type { UserProfile, ProfileViewModel, PatchedProfile } from '../types';
+import { showToast } from '../toast';
+import type {
+  PatchedProfile,
+  ProfileViewModel,
+  SpecializationChoiceItem,
+  SpecializationValue,
+} from '../types';
 
-export async function renderProfilePage(container: HTMLElement): Promise<void> {
-  const card = document.createElement('section');
-  card.className = 'page-card profile-card fade-in';
-  card.innerHTML = '<p class="loading-text">Загрузка профиля...</p>';
-  container.appendChild(card);
+interface ProfilePageProps {
+  initialUser: ProfileViewModel;
+  onUserUpdated: (user: ProfileViewModel) => void;
+  onLogout: () => void;
+}
 
-  let profile: ProfileViewModel;
-  let userProfile: UserProfile;
+const FEE_PATTERN = /^-?\d{0,8}(?:\.\d{0,2})?$/;
 
-  try {
-    userProfile = await api.getProfile();
-    profile = mapUserProfile(userProfile);
-    sessionStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
-    localStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
-  } catch {
-    const cached = getStoredUser();
-    if (!cached) {
-      window.location.hash = '#/login';
-      return;
-    }
-    profile = cached;
+export function ProfilePage({ initialUser, onUserUpdated, onLogout }: ProfilePageProps) {
+  const [profile, setProfile] = useState<ProfileViewModel>(initialUser);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [specOptions, setSpecOptions] = useState<SpecializationChoiceItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const updated = await api.getProfile();
+        const vm = mapUserProfile(updated);
+        if (!active) return;
+        setProfile(vm);
+        setStoredUser(vm);
+        onUserUpdated(vm);
+      } catch (err) {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : 'Не удалось загрузить профиль');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.getSpecializations().then((items) => {
+      if (active) setSpecOptions(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <section className="page-card profile-card fade-in">
+        <p className="loading-text">Загрузка профиля...</p>
+      </section>
+    );
   }
 
-  let isEditing = false;
+  if (editing) {
+    return (
+      <ProfileEditForm
+        profile={profile}
+        specOptions={specOptions}
+        onCancel={() => setEditing(false)}
+        onSaved={(vm) => {
+          setProfile(vm);
+          setStoredUser(vm);
+          onUserUpdated(vm);
+          setEditing(false);
+          showToast('Профиль успешно обновлён!', 'success');
+        }}
+      />
+    );
+  }
 
-  const renderView = () => {
-    card.innerHTML = '';
+  return (
+    <section className="page-card profile-card fade-in">
+      {loadError && <div className="api-error-box">{loadError}</div>}
+      <div className="profile-header">
+        <img
+          className="profile-avatar"
+          src={`https://ui-avatars.com/api/?name=${encodeURIComponent(
+            profile.name || profile.username,
+          )}&background=d90429&color=fff&size=128`}
+          alt={profile.name || profile.username}
+        />
+        <div className="profile-info">
+          <h2 className="profile-name">{profile.name || profile.username}</h2>
+          <span className="badge-spec">
+            {profile.specializationDisplay || 'Участник группы'}
+          </span>
+          <p className="profile-username">@{profile.username}</p>
+        </div>
+      </div>
 
-    const headerRow = document.createElement('div');
-    headerRow.className = 'profile-header';
+      <div className="profile-bio">
+        <h3>О себе (Bio)</h3>
+        <p>{profile.bio || 'Информация о музыканте пока не заполнена.'}</p>
+      </div>
 
-    const avatarImg = document.createElement('img');
-    avatarImg.className = 'profile-avatar';
-    avatarImg.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name)}&background=d90429&color=fff&size=128`;
-    avatarImg.alt = profile.name;
+      <div className="profile-bio">
+        <h3>Оплата за репетицию (Fee)</h3>
+        <p>{profile.fee || 'Не указано'}</p>
+      </div>
 
-    const infoBlock = document.createElement('div');
-    infoBlock.className = 'profile-info';
-    infoBlock.innerHTML = `
-      <h2 class="profile-name">${escapeHtml(profile.name)}</h2>
-      <span class="badge-spec">${escapeHtml(profile.specializationDisplay || 'Участник группы')}</span>
-      <p class="profile-username">@${escapeHtml(profile.username)}</p>
-    `;
-
-    headerRow.append(avatarImg, infoBlock);
-
-    const bioBlock = document.createElement('div');
-    bioBlock.className = 'profile-bio';
-    bioBlock.innerHTML = `
-      <h3>О себе (Bio)</h3>
-      <p>${profile.bio ? escapeHtml(profile.bio) : 'Информация о музыканте пока не заполнена.'}</p>
-    `;
-
-    const feeBlock = document.createElement('div');
-    feeBlock.className = 'profile-bio';
-    feeBlock.innerHTML = `
-      <h3>Оплата за репетицию (Fee)</h3>
-      <p>${profile.fee ? escapeHtml(profile.fee) : 'Не указано'}</p>
-    `;
-
-    const actionsRow = document.createElement('div');
-    actionsRow.className = 'profile-actions';
-
-    const editBtn = createButton({
-      text: 'Редактировать',
-      variant: 'primary',
-      onClick: () => {
-        isEditing = true;
-        renderEditForm();
-      },
-    });
-
-    const logoutBtn = createButton({
-      text: 'Выйти',
-      variant: 'danger',
-      onClick: async () => {
-        try {
-          await api.logout();
-        } catch {
-          // игнорируем
-        } finally {
-          clearAuth();
-          showNotification('Вы вышли из аккаунта', 'success');
-          window.location.hash = '#/login';
-        }
-      },
-    });
-
-    actionsRow.append(editBtn, logoutBtn);
-    card.append(headerRow, bioBlock, feeBlock, actionsRow);
-  };
-
-  const renderEditForm = () => {
-    card.innerHTML = '';
-
-    const title = document.createElement('h2');
-    title.className = 'card-title';
-    title.textContent = 'Редактирование профиля';
-
-    const nameField = createInputField({
-      id: 'edit-name',
-      label: 'Имя (First Name)',
-      value: profile.name,
-      required: true,
-    });
-
-    const bioWrapper = document.createElement('div');
-    bioWrapper.className = 'form-group';
-    const bioLabel = document.createElement('label');
-    bioLabel.htmlFor = 'edit-bio';
-    bioLabel.textContent = 'О себе (Bio)';
-    const bioTextarea = document.createElement('textarea');
-    bioTextarea.id = 'edit-bio';
-    bioTextarea.className = 'form-control';
-    bioTextarea.rows = 4;
-    bioTextarea.value = profile.bio || '';
-    bioWrapper.append(bioLabel, bioTextarea);
-
-    const feeWrapper = document.createElement('div');
-    feeWrapper.className = 'form-group';
-    const feeLabel = document.createElement('label');
-    feeLabel.htmlFor = 'edit-fee';
-    feeLabel.textContent = 'Оплата за репетицию (Fee)';
-    const feeInput = document.createElement('input');
-    feeInput.id = 'edit-fee';
-    feeInput.type = 'text';
-    feeInput.className = 'form-control';
-    feeInput.placeholder = 'Например: 5000.00';
-    feeInput.value = profile.fee || '';
-    feeWrapper.append(feeLabel, feeInput);
-
-    const specWrapper = document.createElement('div');
-    specWrapper.className = 'form-group';
-    const specLabel = document.createElement('label');
-    specLabel.textContent = 'Специализация';
-    const specValue = document.createElement('span');
-    specValue.className = 'form-control';
-    specValue.style.backgroundColor = 'var(--bg-input)';
-    specValue.textContent = profile.specializationDisplay || profile.specialization;
-    specWrapper.append(specLabel, specValue);
-
-    const btnGroup = document.createElement('div');
-    btnGroup.className = 'profile-actions';
-
-    const saveBtn = createButton({
-      text: 'Сохранить изменения',
-      type: 'submit',
-      variant: 'primary',
-    });
-
-    const cancelBtn = createButton({
-      text: 'Отмена',
-      type: 'button',
-      variant: 'secondary',
-      onClick: () => {
-        isEditing = false;
-        renderView();
-      },
-    });
-
-    btnGroup.append(saveBtn, cancelBtn);
-
-    const { form, apiErrorBox, setApiError } = createForm(async () => {
-      const validation = validateProfileForm({
-        name: nameField.input.value,
-        bio: bioTextarea.value,
-      });
-
-      if (!validation.valid) {
-        if (validation.errors.name) nameField.setError(validation.errors.name);
-        return;
-      }
-
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Сохранение...';
-
-      try {
-        const patchPayload: PatchedProfile = {
-          first_name: nameField.input.value.trim(),
-          bio: bioTextarea.value.trim() || undefined,
-          fee: feeInput.value.trim() || undefined,
-        };
-
-        const updated = await api.updateProfile(patchPayload);
-        profile = { ...profile, ...mapUserProfile(updated) };
-        sessionStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
-        localStorage.setItem('rock_band_auth_user', JSON.stringify(profile));
-        isEditing = false;
-        showNotification('Профиль успешно обновлён!', 'success');
-        renderView();
-      } catch (err) {
-        setApiError(err instanceof Error ? err.message : 'Не удалось обновить профиль');
-      } finally {
-        saveBtn.disabled = false;
-        saveBtn.textContent = 'Сохранить изменения';
-      }
-    });
-
-    form.append(nameField.wrapper, bioWrapper, feeWrapper, specWrapper, btnGroup, apiErrorBox);
-    card.append(title, form);
-  };
-
-  if (!isEditing) renderView();
+      <div className="profile-actions">
+        <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
+          Редактировать
+        </button>
+        <button type="button" className="btn btn-danger" onClick={onLogout}>
+          Выйти
+        </button>
+      </div>
+    </section>
+  );
 }
 
-function mapUserProfile(userProfile: UserProfile): ProfileViewModel {
-  return {
-    id: userProfile.id,
-    username: userProfile.username,
-    name: userProfile.profile.first_name,
-    specialization: userProfile.profile.specialization,
-    specializationDisplay: userProfile.profile.specialization_display,
-    bio: userProfile.profile.bio,
-    fee: userProfile.profile.fee,
-  };
+interface ProfileEditFormProps {
+  profile: ProfileViewModel;
+  specOptions: SpecializationChoiceItem[];
+  onCancel: () => void;
+  onSaved: (user: ProfileViewModel) => void;
 }
 
-function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+function ProfileEditForm({ profile, specOptions, onCancel, onSaved }: ProfileEditFormProps) {
+  const [name, setName] = useState(profile.name);
+  const [bio, setBio] = useState(profile.bio);
+  const [fee, setFee] = useState(profile.fee);
+  const [specialization, setSpecialization] = useState<string>(profile.specialization);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [apiError, setApiError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setApiError('');
+
+    const nextErrors: Record<string, string> = {};
+    const validation = validateProfileForm({ name, bio });
+    if (!validation.valid) Object.assign(nextErrors, validation.errors);
+
+    if (fee.trim() && !FEE_PATTERN.test(fee.trim())) {
+      nextErrors.fee = 'Формат: до 8 цифр и до 2 знаков после точки';
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setSaving(true);
+    try {
+      const payload: PatchedProfile = {
+        first_name: name.trim(),
+        bio: bio.trim(),
+        fee: fee.trim(),
+        specialization: specialization as SpecializationValue,
+      };
+      const updated = await api.updateProfile(payload);
+      onSaved(mapUserProfile(updated));
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Не удалось обновить профиль');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="page-card profile-card fade-in">
+      <h2 className="card-title">Редактирование профиля</h2>
+      <form className="app-form" onSubmit={handleSubmit} noValidate>
+        <TextField
+          id="edit-name"
+          label="Имя (First Name)"
+          value={name}
+          onChange={setName}
+          error={errors.name}
+          required
+          autoComplete="name"
+        />
+        <div className="form-group">
+          <label htmlFor="edit-bio">О себе (Bio)</label>
+          <textarea
+            id="edit-bio"
+            className="form-control"
+            rows={4}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+          />
+        </div>
+        <TextField
+          id="edit-fee"
+          label="Оплата за репетицию (Fee)"
+          placeholder="Например: 5000.00"
+          value={fee}
+          onChange={setFee}
+          error={errors.fee}
+        />
+        <SelectField
+          id="edit-specialization"
+          label="Специализация"
+          value={specialization}
+          onChange={setSpecialization}
+          options={specOptions}
+        />
+        {apiError && <div className="api-error-box">{apiError}</div>}
+        <div className="profile-actions">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Сохранение...' : 'Сохранить изменения'}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+            Отмена
+          </button>
+        </div>
+      </form>
+    </section>
+  );
 }

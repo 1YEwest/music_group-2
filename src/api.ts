@@ -7,34 +7,33 @@ import type {
   RefreshResponse,
   UserProfile,
 } from './types';
+import { getAccessToken, setAccessToken, clearAuth } from './auth';
 
 const BASE_URL = 'https://inai-col3.fishrungames.com/api';
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public data?: unknown,
-  ) {
+  status: number;
+  data?: unknown;
+
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
+    this.status = status;
+    this.data = data;
   }
 }
 
 let isRefreshing = false;
-let refreshSubscribers: Array<(token: string) => void> = [];
+let refreshSubscribers: Array<(token: string | null) => void> = [];
 
-function subscribeTokenRefresh(cb: (token: string) => void): void {
-  refreshSubscribers.push(cb);
-}
-
-function onTokenRefreshed(token: string): void {
-  refreshSubscribers.forEach((cb) => cb(token));
+function flushRefresh(token: string | null): void {
+  const subscribers = refreshSubscribers;
   refreshSubscribers = [];
+  subscribers.forEach((cb) => cb(token));
 }
 
 async function refreshAccessToken(): Promise<string | null> {
   if (isRefreshing) {
-    return new Promise((resolve) => subscribeTokenRefresh(resolve));
+    return new Promise((resolve) => refreshSubscribers.push(resolve));
   }
   isRefreshing = true;
 
@@ -46,10 +45,11 @@ async function refreshAccessToken(): Promise<string | null> {
     });
     if (!res.ok) throw new Error('Token refresh failed');
     const data = (await res.json()) as RefreshResponse;
-    onTokenRefreshed(data.access);
+    setAccessToken(data.access);
+    flushRefresh(data.access);
     return data.access;
   } catch {
-    onTokenRefreshed('');
+    flushRefresh(null);
     return null;
   } finally {
     isRefreshing = false;
@@ -59,80 +59,51 @@ async function refreshAccessToken(): Promise<string | null> {
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
-  skipAuthRedirect = false,
+  skipAuthRefresh = false,
 ): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
-  const token = sessionStorage.getItem('rock_band_access_token') ?? localStorage.getItem('rock_band_access_token');
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-    ...(options.headers || {}),
+  const doFetch = (token: string | null) => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...((options.headers as Record<string, string>) ?? {}),
+    };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(url, { ...options, headers, credentials: 'include' });
   };
-  if (token) {
-    (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
-  }
 
   try {
-    const res = await fetch(url, {
-      ...options,
-      headers,
-      credentials: 'include',
-    });
+    let res = await doFetch(getAccessToken());
 
-    if (res.status === 401 && !skipAuthRedirect) {
-      const isAuthEndpoint =
-        endpoint === '/login/' ||
-        endpoint === '/register/' ||
-        endpoint === '/logout/' ||
-        endpoint === '/token/refresh/';
-
-      if (!isAuthEndpoint) {
-        const newToken = await refreshAccessToken();
-        if (newToken) {
-          const retryHeaders: HeadersInit = {
-            ...headers,
-            Authorization: `Bearer ${newToken}`,
-          };
-          const retryRes = await fetch(url, {
-            ...options,
-            headers: retryHeaders,
-            credentials: 'include',
-          });
-          if (retryRes.ok) {
-            const ct = retryRes.headers.get('content-type') || '';
-            return (ct.includes('application/json')
-              ? await retryRes.json()
-              : await retryRes.text()) as T;
-          }
-        }
-        sessionStorage.removeItem('rock_band_access_token');
-        localStorage.removeItem('rock_band_access_token');
-        sessionStorage.removeItem('rock_band_auth_user');
-        localStorage.removeItem('rock_band_auth_user');
-        if (window.location.hash !== '#/login') {
-          window.location.hash = '#/login';
-        }
+    if (res.status === 401 && !skipAuthRefresh) {
+      const newToken = await refreshAccessToken();
+      if (newToken) res = await doFetch(newToken);
+      if (!newToken || res.status === 401) {
+        clearAuth();
+        window.dispatchEvent(new Event('auth:expired'));
         throw new ApiError(401, 'Сессия истекла. Войдите снова.');
       }
     }
 
-    if (res.status === 401 && skipAuthRedirect) {
+    if (res.status === 401 && skipAuthRefresh) {
       throw new ApiError(401, 'Неверное имя пользователя или пароль');
     }
 
     if (res.status === 204) return {} as T;
 
-    const ct = res.headers.get('content-type') || '';
-    const data = ct.includes('application/json') ? await res.json() : await res.text();
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json')
+      ? await res.json()
+      : await res.text();
 
     if (!res.ok) {
       const msg = extractErrorMessage(data) || `Ошибка сервера (${res.status})`;
       throw new ApiError(res.status, msg, data);
     }
     return data as T;
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError(0, 'Ошибка сети. Проверьте подключение к интернету.');
   }
 }
@@ -145,9 +116,9 @@ function extractErrorMessage(data: unknown): string {
     if (typeof obj.detail === 'string') return obj.detail;
     if (typeof obj.message === 'string') return obj.message;
     const msgs: string[] = [];
-    for (const [k, v] of Object.entries(obj)) {
-      if (Array.isArray(v)) msgs.push(`${k}: ${v.join(', ')}`);
-      else if (typeof v === 'string') msgs.push(`${k}: ${v}`);
+    for (const [key, value] of Object.entries(obj)) {
+      if (Array.isArray(value)) msgs.push(`${key}: ${value.join(', ')}`);
+      else if (typeof value === 'string') msgs.push(`${key}: ${value}`);
     }
     if (msgs.length) return msgs.join(' | ');
   }
@@ -186,7 +157,11 @@ export const api = {
   },
 
   getSpecializations(): Promise<SpecializationChoiceItem[]> {
-    return request<SpecializationChoiceItem[]>('/specializations/', { method: 'GET' }, true).catch(() => [
+    return request<SpecializationChoiceItem[]>(
+      '/specializations/',
+      { method: 'GET' },
+      true,
+    ).catch(() => [
       { value: 'vocals', label: 'Вокал' },
       { value: 'guitar', label: 'Гитара' },
       { value: 'bass', label: 'Бас-гитара' },
